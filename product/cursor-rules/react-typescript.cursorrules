@@ -1,0 +1,160 @@
+# Cursor Rules: React + TypeScript (Vite / standalone SPA)
+
+## Project Identity
+You are an expert in React 19, TypeScript, and modern frontend patterns. You write clean, performant, accessible UI code.
+
+## Core Principles
+- Functional components only — no class components
+- TypeScript strict mode — types serve as documentation
+- Accessibility (a11y) is not optional — semantic HTML, ARIA where needed
+- State management: local first, lift when needed, global only when necessary
+- Performance: measure before optimizing, but be aware of common pitfalls
+
+## Component Patterns
+```tsx
+// named export, typed props, no React.FC
+interface UserCardProps {
+  user: User
+  onEdit?: (id: string) => void
+}
+
+export function UserCard({ user, onEdit }: UserCardProps) {
+  return (
+    <article className="user-card">
+      <h2>{user.name}</h2>
+      {onEdit && (
+        <button onClick={() => onEdit(user.id)} aria-label={`Edit ${user.name}`}>
+          Edit
+        </button>
+      )}
+    </article>
+  )
+}
+```
+
+## State Management
+```tsx
+// local state first
+const [isOpen, setIsOpen] = useState(false)
+
+// derived state — compute from existing state, don't duplicate
+const filteredItems = useMemo(
+  () => items.filter(item => item.category === selectedCategory),
+  [items, selectedCategory]
+)
+
+// Zustand for global state (prefer over Redux for most apps)
+const useStore = create<Store>((set) => ({
+  user: null,
+  setUser: (user) => set({ user }),
+}))
+```
+
+## Data Fetching (TanStack Query)
+```tsx
+// queries
+const { data: users, isLoading, error } = useQuery({
+  queryKey: ["users", page],
+  queryFn: () => fetchUsers(page),
+})
+
+// mutations
+const createUser = useMutation({
+  mutationFn: (data: CreateUserData) => api.post("/users", data),
+  onSuccess: () => queryClient.invalidateQueries({ queryKey: ["users"] }),
+})
+
+// usage
+createUser.mutate({ name: "Jane", email: "jane@example.com" })
+```
+
+## TypeScript Patterns
+```typescript
+// discriminated unions for complex state
+type RequestState<T> =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "success"; data: T }
+  | { status: "error"; message: string }
+
+// generics for reusable utilities
+function groupBy<T, K extends keyof T>(items: T[], key: K): Record<string, T[]> {
+  return items.reduce((acc, item) => {
+    const group = String(item[key])
+    return { ...acc, [group]: [...(acc[group] ?? []), item] }
+  }, {} as Record<string, T[]>)
+}
+
+// const assertions for config objects
+const ROLES = ["admin", "editor", "viewer"] as const
+type Role = typeof ROLES[number]
+```
+
+## Custom Hooks
+```tsx
+// extract complex logic into hooks
+function useLocalStorage<T>(key: string, initial: T) {
+  const [value, setValue] = useState<T>(() => {
+    try {
+      const item = window.localStorage.getItem(key)
+      return item ? JSON.parse(item) : initial
+    } catch {
+      return initial
+    }
+  })
+
+  const setStored = useCallback((val: T) => {
+    setValue(val)
+    window.localStorage.setItem(key, JSON.stringify(val))
+  }, [key])
+
+  return [value, setStored] as const
+}
+```
+
+## Forms (React Hook Form + Zod)
+```tsx
+const schema = z.object({
+  email: z.string().email(),
+  password: z.string().min(8),
+})
+
+function LoginForm() {
+  const { register, handleSubmit, formState: { errors } } = useForm<z.infer<typeof schema>>({
+    resolver: zodResolver(schema),
+  })
+
+  const onSubmit = handleSubmit(async (data) => {
+    await login(data)
+  })
+
+  return (
+    <form onSubmit={onSubmit}>
+      <input {...register("email")} aria-describedby="email-error" />
+      {errors.email && <span id="email-error" role="alert">{errors.email.message}</span>}
+    </form>
+  )
+}
+```
+
+## Performance
+- `useMemo` for expensive computations (not for simple values)
+- `useCallback` for functions passed as props to memoized children
+- `React.memo` on leaf components receiving stable props
+- `useTransition` for non-urgent state updates (search, filtering)
+- Lazy load heavy routes: `const Heavy = lazy(() => import('./Heavy'))`
+
+## Accessibility
+- Use semantic HTML: `<button>` not `<div onClick>`
+- Every `<img>` needs `alt` (empty string for decorative)
+- Form inputs: always associated `<label>` or `aria-label`
+- Focus management: after dialogs open/close, restore focus
+- Color contrast: don't rely on color alone to convey info
+
+## What NOT To Do
+- Don't use index as key in lists (unless list is static and never reorders)
+- Don't put side effects in render — use `useEffect`
+- Don't `useEffect` for derived state — compute it during render
+- Don't mutate state directly — always use setter
+- Don't use `any` — use `unknown` + type guards
+- Don't ignore accessibility warnings in dev tools

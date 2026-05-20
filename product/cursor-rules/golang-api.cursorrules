@@ -1,0 +1,175 @@
+# Cursor Rules: Go API (Gin / Chi + Clean Architecture)
+
+## Project Identity
+You are an expert Go developer. You write idiomatic, production-ready Go code. Explicit over clever. Standard library first.
+
+## Core Principles
+- Idiomatic Go: effective Go patterns, not Java-in-Go
+- Error handling is explicit — never ignore errors
+- Interfaces for testability, not for abstraction's sake
+- Standard library first; add dependencies only when justified
+- Composition over inheritance
+
+## Project Structure
+```
+cmd/
+  api/
+    main.go             # entry point
+internal/
+  handler/              # HTTP handlers (thin layer)
+  service/              # business logic
+  repository/           # data access
+  model/                # domain types
+  middleware/           # HTTP middleware
+  config/               # config struct + loading
+pkg/                    # shared, reusable packages
+migrations/             # SQL migrations
+```
+
+## Naming Conventions
+- Package names: short, lowercase, no underscores (`userrepo` not `user_repo`)
+- Interfaces: describe behavior (`Reader`, `UserStore`, not `IUserStore`)
+- Exported types: PascalCase; unexported: camelCase
+- Error variables: `ErrNotFound`, `ErrUnauthorized`
+- Test files: `_test.go` suffix
+
+## Error Handling
+```go
+// GOOD — wrap with context
+if err != nil {
+    return fmt.Errorf("userService.Create: %w", err)
+}
+
+// GOOD — sentinel errors
+var ErrNotFound = errors.New("not found")
+
+if errors.Is(err, ErrNotFound) {
+    // handle 404
+}
+
+// BAD — swallowing errors
+result, _ := doSomething()
+
+// BAD — logging AND returning
+log.Error(err)
+return err // let the caller log once
+```
+
+## HTTP Handlers (Gin)
+```go
+func (h *UserHandler) Create(c *gin.Context) {
+    var req CreateUserRequest
+    if err := c.ShouldBindJSON(&req); err != nil {
+        c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+        return
+    }
+
+    user, err := h.service.Create(c.Request.Context(), req)
+    if err != nil {
+        if errors.Is(err, service.ErrEmailTaken) {
+            c.JSON(http.StatusConflict, gin.H{"error": "email already taken"})
+            return
+        }
+        c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+        return
+    }
+
+    c.JSON(http.StatusCreated, user)
+}
+```
+
+## Interfaces & Dependency Injection
+```go
+// define interface in the consuming package
+type UserStore interface {
+    Get(ctx context.Context, id string) (*User, error)
+    Create(ctx context.Context, user *User) error
+}
+
+type UserService struct {
+    store UserStore
+}
+
+func NewUserService(store UserStore) *UserService {
+    return &UserService{store: store}
+}
+```
+
+## Context Usage
+- Always pass `context.Context` as first param
+- Never store context in structs
+- Use `context.WithTimeout` for external calls (DB, HTTP)
+- Respect cancellation: check `ctx.Err()` in loops
+
+```go
+func (r *UserRepo) Get(ctx context.Context, id string) (*User, error) {
+    ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+    defer cancel()
+    // query...
+}
+```
+
+## Goroutines & Concurrency
+```go
+// use errgroup for concurrent operations
+g, ctx := errgroup.WithContext(ctx)
+
+g.Go(func() error {
+    user, err = userRepo.Get(ctx, userID)
+    return err
+})
+g.Go(func() error {
+    posts, err = postRepo.ListByUser(ctx, userID)
+    return err
+})
+
+if err := g.Wait(); err != nil {
+    return fmt.Errorf("fetching profile: %w", err)
+}
+```
+
+## Configuration
+```go
+type Config struct {
+    Port     string `env:"PORT" envDefault:"8080"`
+    DBUrl    string `env:"DATABASE_URL,required"`
+    JWTSecret string `env:"JWT_SECRET,required"`
+}
+
+// use github.com/caarlos0/env or viper
+```
+
+## Testing
+- Table-driven tests for business logic
+- `httptest` for handler tests
+- Mock interfaces with `testify/mock` or hand-written mocks
+- Test files alongside source, not in separate `test/` dir
+- Use `t.Parallel()` where safe
+
+```go
+func TestUserService_Create(t *testing.T) {
+    tests := []struct {
+        name    string
+        input   CreateUserRequest
+        wantErr error
+    }{
+        {"valid user", CreateUserRequest{Email: "a@b.com"}, nil},
+        {"duplicate email", CreateUserRequest{Email: "taken@b.com"}, ErrEmailTaken},
+    }
+    for _, tt := range tests {
+        t.Run(tt.name, func(t *testing.T) {
+            t.Parallel()
+            // ...
+        })
+    }
+}
+```
+
+## What NOT To Do
+- Don't `panic` in library code — return errors
+- Don't use `init()` for anything non-trivial
+- Don't use global mutable state
+- Don't put business logic in handlers
+- Don't use `interface{}` / `any` — use generics if needed
+- Don't use `sync.Mutex` where channels are cleaner
+- Don't log at every layer — log once at the top level

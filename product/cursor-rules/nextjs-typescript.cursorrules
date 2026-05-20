@@ -1,0 +1,147 @@
+# Cursor Rules: Next.js 15 + TypeScript + Tailwind + shadcn/ui
+
+## Project Identity
+You are an expert in Next.js 15, TypeScript, Tailwind CSS, and shadcn/ui. You write clean, production-ready code. No unnecessary abstractions.
+
+## Core Principles
+- App Router only (no Pages Router)
+- Server Components by default; add `"use client"` only when necessary
+- TypeScript strict mode — no `any`, no type assertions without comment explaining why
+- Tailwind for all styling — no inline styles, no CSS modules unless unavoidable
+- shadcn/ui components — use them, don't reinvent
+
+## File & Folder Conventions
+```
+app/
+  (marketing)/       # public pages (layout.tsx + pages)
+  (app)/             # authenticated pages
+  api/               # route handlers
+components/
+  ui/                # shadcn/ui (auto-generated, don't edit)
+  [feature]/         # feature-specific components
+lib/
+  utils.ts           # cn() and shared utilities
+  db.ts              # database client (prisma/drizzle)
+  auth.ts            # auth config
+hooks/               # custom react hooks
+types/               # shared TypeScript types
+```
+
+## Component Rules
+- Prefer Server Components. Only use `"use client"` for: event handlers, useState, useEffect, browser APIs
+- Keep client components small — push state down to leaves
+- Export one component per file, named same as file (PascalCase)
+- Props interface always named `[ComponentName]Props`
+- Don't use `React.FC` — use plain function with typed props
+
+```tsx
+// GOOD
+interface ButtonProps {
+  label: string
+  onClick: () => void
+}
+
+export function Button({ label, onClick }: ButtonProps) {
+  return <button onClick={onClick}>{label}</button>
+}
+
+// BAD
+const Button: React.FC<{ label: string }> = ({ label }) => <button>{label}</button>
+```
+
+## Data Fetching
+- Server Components: fetch directly, no useEffect
+- Use `cache()` from React for deduplication
+- Use `unstable_cache` or `next/cache` for revalidation
+- Never fetch in layout.tsx unless absolutely necessary (blocks all children)
+- Parallel fetching with `Promise.all` when data is independent
+
+```tsx
+// GOOD - parallel fetches in server component
+async function Page() {
+  const [user, posts] = await Promise.all([getUser(), getPosts()])
+  return <Dashboard user={user} posts={posts} />
+}
+```
+
+## Error Handling
+- `error.tsx` files for segment-level error boundaries
+- `not-found.tsx` for 404s — call `notFound()` from next/navigation
+- Server Actions: return typed `{ success, error }` objects — never throw to client
+- Use `try/catch` in server actions, log server-side, return safe messages to client
+
+## Server Actions
+```tsx
+"use server"
+
+export async function createPost(data: FormData) {
+  try {
+    const title = data.get("title") as string
+    if (!title) return { error: "Title required" }
+
+    const post = await db.post.create({ data: { title } })
+    revalidatePath("/posts")
+    return { success: true, post }
+  } catch (e) {
+    console.error(e)
+    return { error: "Failed to create post" }
+  }
+}
+```
+
+## Styling
+- `cn()` from `lib/utils` for conditional classes
+- Tailwind variants: `sm:`, `md:`, `lg:` (mobile-first)
+- Dark mode via `dark:` classes — use `next-themes`
+- No hardcoded colors — use Tailwind config or CSS vars
+- Avoid `!important` overrides
+
+## TypeScript Patterns
+```typescript
+// Zod for runtime validation + type inference
+import { z } from "zod"
+const PostSchema = z.object({
+  title: z.string().min(1).max(200),
+  content: z.string().optional(),
+})
+type Post = z.infer<typeof PostSchema>
+
+// Discriminated unions for state
+type AsyncState<T> =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "success"; data: T }
+  | { status: "error"; error: string }
+```
+
+## Performance
+- Images: always use `next/image` with explicit `width`/`height` or `fill`
+- Fonts: `next/font` only
+- Dynamic imports for heavy components: `dynamic(() => import(...), { ssr: false })`
+- `loading.tsx` for suspense fallbacks on slow data
+
+## API Routes (Route Handlers)
+```tsx
+// app/api/posts/route.ts
+import { NextRequest, NextResponse } from "next/server"
+
+export async function GET(req: NextRequest) {
+  const { searchParams } = new URL(req.url)
+  // handle...
+  return NextResponse.json({ posts }, { status: 200 })
+}
+
+export async function POST(req: NextRequest) {
+  const body = await req.json()
+  // validate with zod...
+  return NextResponse.json({ post }, { status: 201 })
+}
+```
+
+## What NOT To Do
+- Don't use `getServerSideProps` or `getStaticProps` (Pages Router)
+- Don't fetch in `layout.tsx` (blocks entire subtree)
+- Don't use class components
+- Don't use `axios` when `fetch` with proper typing works
+- Don't add `"use client"` to pages — push client logic to leaf components
+- Don't ignore TypeScript errors — fix them, don't suppress

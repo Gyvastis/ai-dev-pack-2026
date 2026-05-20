@@ -1,0 +1,95 @@
+# Cursor Rules: Claude Code / AI-Assisted Development Meta-Rules
+
+## What This Is
+Rules for using AI coding assistants (Claude, Cursor, Copilot) effectively in your workflow. Apply these as a global `.cursorrules` or as project-level guidance.
+
+## Core Philosophy
+- AI is a pair programmer, not a vending machine
+- Be specific: vague prompts produce vague code
+- Always review AI output — it's confident even when wrong
+- Prefer small, verifiable changes over large rewrites
+
+## Prompting Patterns That Work
+
+### For implementation tasks:
+```
+Context: [what the file does, what exists around it]
+Task: [specific thing to implement]
+Constraints: [tech stack, patterns to follow, what NOT to use]
+Output: [what format you want: function, component, test, etc.]
+```
+
+### For debugging:
+```
+Error: [exact error message]
+Where: [file:line]
+What I tried: [what you've already attempted]
+Expected: [what should happen]
+```
+
+### For code review:
+```
+Review this [function/component/module] for:
+- correctness
+- edge cases
+- security issues (if user input involved)
+- performance (if in hot path)
+Do NOT suggest style changes unless they affect correctness.
+```
+
+## When to Use AI vs When Not To
+
+**Use AI for:**
+- Boilerplate / scaffolding
+- Writing tests for logic you've written
+- Generating SQL queries from your schema
+- Explaining unfamiliar code
+- First draft of documentation
+- Regex patterns
+- Data transformations
+
+**Think twice before using AI for:**
+- Security-critical code (auth, crypto, payments) — review extra carefully
+- Complex algorithms where correctness is subtle
+- Architectural decisions — AI will give you an answer but not your trade-offs
+
+**Don't use AI for:**
+- Finding bugs in logic it wrote (it'll often defend its own mistakes)
+- Replacing understanding — if you can't review it, you can't ship it
+
+## Cursor-Specific Power Moves
+
+### Codebase Q&A
+Ask about your own code before asking AI to write new code:
+- "Where is auth handled in this project?"
+- "What pattern does this codebase use for error handling?"
+- "Show me an existing example of a service that calls the DB"
+
+### Composer Mode Workflow
+1. Start with the interface/contract: "Create the TypeScript types for X"
+2. Then implementation: "Implement this interface: [paste types]"
+3. Then tests: "Write unit tests for this function: [paste implementation]"
+
+### Reference existing code
+`@file.ts` to include specific files in context. Use it to:
+- "Follow the same pattern as @user.service.ts but for posts"
+- "Add error handling like @auth.handler.ts does"
+
+## Git Hygiene with AI
+- Commit before AI-assisted refactors (easy to revert)
+- Write your own commit messages — don't let AI write them for you
+- Review diffs before committing: `git diff --staged`
+- AI-generated code still needs PR review
+
+## Red Flags in AI Output
+- Functions longer than ~50 lines (usually a sign it's overengineering)
+- Heavy use of `any` / type assertions in TypeScript
+- Nested ternaries (almost always a sign to refactor)
+- `// TODO: implement error handling` (it punted on the hard part)
+- Comments explaining WHAT the code does (means naming is bad)
+- `console.log` left in production code
+- Hard-coded secrets or config values
+
+## The Golden Rule
+If you don't understand the code AI wrote, don't ship it.
+Ask it to explain. Then ask yourself if there's a simpler way.
